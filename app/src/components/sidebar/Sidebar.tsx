@@ -49,6 +49,7 @@ import {
   Smartphone,
   MessageSquare,
   MessagesSquare,
+  MonitorPlay,
   Sparkles,
 } from 'lucide-react';
 import { announcementService } from '../../services/announcementService';
@@ -136,6 +137,16 @@ const menuGroups: MenuGroup[] = [
         icon: <MessagesSquare className="w-5 h-5" />,
         path: '/chat',
         feature: 'chat',
+      },
+      {
+        // Same shape as chat: the platform decides whether the school has it,
+        // and enrolment decides which rooms a person may enter — the screen
+        // shows a teacher their subjects and a student their running classes.
+        id: 'live-classes',
+        label: 'Live Classes',
+        icon: <MonitorPlay className="w-5 h-5" />,
+        path: '/live-classes',
+        feature: 'live-classroom',
       },
     ],
   },

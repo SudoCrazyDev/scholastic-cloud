@@ -28,6 +28,8 @@ use App\Http\Controllers\InstitutionCleanupController;
 use App\Http\Controllers\InstitutionController;
 use App\Http\Controllers\InstitutionFeatureController;
 use App\Http\Controllers\InstitutionPaymentGatewayController;
+use App\Http\Controllers\LiveClassAiController;
+use App\Http\Controllers\LiveClassController;
 use App\Http\Controllers\MatatagAttendanceController;
 use App\Http\Controllers\MatatagCurriculumController;
 use App\Http\Controllers\MatatagGridController;
@@ -1043,6 +1045,39 @@ Route::middleware('auth.token')->group(function () {
         // same derived roster as everything else here.
         Route::post('chat/conversations/{conversationId}/messages/{messageId}/delete', [ChatController::class, 'deleteMessage']);
         Route::post('chat/conversations/{conversationId}/lock', [ChatController::class, 'setLocked']);
+    });
+
+    /*
+     * Live classes. Feature-gated only, like chat: who hosts and who may join is
+     * decided by enrolment (the subject's teacher, the subject roster), checked
+     * in the controller — see docs/modules/LiveClass/LIVE_CLASS.md.
+     */
+    Route::middleware('feature:live-classroom')->group(function () {
+        Route::get('live-classes', [LiveClassController::class, 'index']);
+        Route::post('subjects/{subjectId}/live-classes', [LiveClassController::class, 'start']);
+        Route::get('live-classes/{sessionId}', [LiveClassController::class, 'show']);
+        Route::post('live-classes/{sessionId}/join', [LiveClassController::class, 'join']);
+        Route::post('live-classes/{sessionId}/end', [LiveClassController::class, 'end']);
+        Route::get('live-classes/{sessionId}/attendance', [LiveClassController::class, 'attendance']);
+
+        // Decks, Tala in class, summary, narrated replay. Tala calls also need
+        // the teacher's own `tala.manage`, checked in the controller.
+        Route::get('subjects/{subjectId}/live-decks', [LiveClassAiController::class, 'decks']);
+        Route::post('subjects/{subjectId}/live-decks', [LiveClassAiController::class, 'storeDeck']);
+        Route::post('subjects/{subjectId}/live-decks/generate', [LiveClassAiController::class, 'generateDeck'])
+            ->middleware('throttle:20,1');
+        Route::get('live-decks/{deckId}', [LiveClassAiController::class, 'showDeck']);
+        Route::put('live-decks/{deckId}', [LiveClassAiController::class, 'updateDeck']);
+        Route::delete('live-decks/{deckId}', [LiveClassAiController::class, 'destroyDeck']);
+        Route::post('live-decks/{deckId}/slides/{index}/narrate', [LiveClassAiController::class, 'narrateSlide'])
+            ->whereNumber('index')
+            ->middleware('throttle:60,1');
+        Route::post('live-classes/{sessionId}/assist', [LiveClassAiController::class, 'assist'])
+            ->middleware('throttle:30,1');
+        Route::post('live-classes/{sessionId}/summary', [LiveClassAiController::class, 'summarize'])
+            ->middleware('throttle:10,1');
+        Route::get('live-classes/{sessionId}/replay', [LiveClassAiController::class, 'replay']);
+        Route::put('live-classes/{sessionId}/replay', [LiveClassAiController::class, 'updateReplay']);
     });
 
     // Online admission form submissions (admin list/detail/accept/reject)

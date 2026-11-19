@@ -1,0 +1,30 @@
+name = "scholastic-live-class"
+main = "src/index.js"
+compatibility_date = "2026-08-01"
+
+# One room object per live class: holds every socket in the class, who has been
+# admitted, the chat, and the attendance clock. SQLite-backed.
+[[durable_objects.bindings]]
+name = "LIVE_ROOM"
+class_name = "LiveRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["LiveRoom"]
+
+# Secrets (npx wrangler secret put …):
+#   LIVE_TENANTS         {"prod": {"secret": "…"}, "maranatha": {"secret": "…"}}
+#   REALTIME_APP_ID      Cloudflare Realtime SFU app id
+#   REALTIME_APP_TOKEN   Cloudflare Realtime SFU app token
+#   TURN_KEY_ID          optional — Realtime TURN key, for networks that block UDP
+#   TURN_KEY_TOKEN       optional
+
+[observability]
+[observability.logs]
+enabled = true
+invocation_logs = true
+
+# Workers AI: Whisper for the teacher's live transcript, MeloTTS for narrated
+# replays. Billed per account, by neurons (10,000 free a day).
+[ai]
+binding = "AI"

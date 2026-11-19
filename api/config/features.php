@@ -49,6 +49,23 @@ return [
         'notes' => 'Where a chat service is configured for the deployment, messages are served from Cloudflare rather than this server.',
     ],
 
+    'live-classroom' => [
+        'label' => 'Live Classes',
+        'description' => "Video classes inside ScholasticCloud. A subject's teacher opens a room and only the students that subject's roster names can come in, through a waiting room the teacher admits from. Attendance is recorded from who joined and for how long.",
+
+        /*
+         * Off until a school is switched on, deliberately.
+         *
+         * Every minute of video is billed to the platform (Cloudflare Realtime,
+         * by data sent to viewers), so this is something a school is sold, not
+         * something it finds. And it puts minors on camera: a school should have
+         * its consent and conduct policy in place before the first class.
+         */
+        'default_enabled' => false,
+
+        'notes' => 'Needs the live-class Worker configured for this deployment (LIVE_CLASS_* in the API .env). Until then the screen says live classes are not set up.',
+    ],
+
     'matatag-grading' => [
         'label' => 'MATATAG Progress (Key Stage 1)',
         'description' => "DepEd's MATATAG competency-based progress report for Grades 1 to 3 - letter descriptors against each learning competency each term, instead of numeric grades. It runs alongside the school's existing four-quarter numeric grading and replaces none of it.",

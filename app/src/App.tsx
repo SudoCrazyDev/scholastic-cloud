@@ -77,6 +77,12 @@ import SmsSettings from './pages/SMS/Settings';
 import AnnouncementBoard from './pages/Announcements/AnnouncementBoard';
 import AnnouncementsManage from './pages/Announcements/AnnouncementsManage';
 import ChatPage from './pages/Chat/ChatPage';
+import LiveClasses from './pages/LiveClass/LiveClasses';
+import LiveClassRoom from './pages/LiveClass/LiveClassRoom';
+import LiveClassAttendance from './pages/LiveClass/LiveClassAttendance';
+import LiveReplay from './pages/LiveClass/LiveReplay';
+import LiveDecks from './pages/LiveClass/LiveDecks';
+import DeckEditor from './pages/LiveClass/DeckEditor';
 
 
 function App() {
@@ -167,6 +173,12 @@ function App() {
                 Decided on the platform's Feature Access screen.
               */}
               <Route path="chat" element={<RequireFeature feature="chat"><ChatPage /></RequireFeature>} />
+              <Route path="live-classes" element={<RequireFeature feature="live-classroom"><LiveClasses /></RequireFeature>} />
+              <Route path="live-classes/:id" element={<RequireFeature feature="live-classroom"><LiveClassRoom /></RequireFeature>} />
+              <Route path="live-classes/:id/attendance" element={<RequireFeature feature="live-classroom"><LiveClassAttendance /></RequireFeature>} />
+              <Route path="live-classes/:id/replay" element={<RequireFeature feature="live-classroom"><LiveReplay /></RequireFeature>} />
+              <Route path="live-classes/subjects/:subjectId/decks" element={<RequireFeature feature="live-classroom"><LiveDecks /></RequireFeature>} />
+              <Route path="live-classes/decks/:deckId" element={<RequireFeature feature="live-classroom"><DeckEditor /></RequireFeature>} />
               <Route path="assigned-subjects/:id" element={<RequireModule module="subjects"><SubjectDetail /></RequireModule>} />
               <Route
                 path="my-assessments"

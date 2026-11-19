@@ -41,6 +41,18 @@ modules should consume its data.
   missing tool has to be built rather than left for the model to fill in; and
   [the write path](Tala/TALA.md#the-write-path-nothing-the-model-says-changes-anything) is the pattern
   any future mutating tool must follow.
+- [Live Classes](LiveClass/LIVE_CLASS.md) — Google-Meet-style video classes (`/live-classes`),
+  feature-gated (`live-classroom`, off by default) and not permission-gated. The subject's teacher
+  hosts; only SubjectRoster students may join, through a waiting room. Laravel signs a join token;
+  the room (Durable Object in `microservices/live-class`) runs the waiting room, chat and host
+  controls and brokers every Cloudflare Realtime SFU call, so a browser publishes only into its own
+  session and pulls only tracks from the same room. Attendance is copied to MySQL on End. On top of
+  it: Tala-written slide decks presented as synced data (notes teacher-only), a teacher-only Tala
+  panel (Whisper transcript of the **teacher's** mic only, grouped chat questions, quick checks run
+  as live polls), and a narrated replay (MeloTTS, English only) with a Tala summary, shared with the
+  roster. Tala calls run on the **school's** key through `CredentialResolver` and are recorded as
+  Tala turns so the allowance applies. **Real media and Workers AI output have not been exercised
+  yet** — needs SFU credentials, a deployed Worker and a two-browser pilot.
 - [Teaching Activity](TeachingActivity/TEACHING_ACTIVITY.md) — Academics, **view-only**. What each
   teacher has put up for their subjects (lessons, the files uploaded to them, assessments) and how
   many of their students have submitted, for an institution administrator or principal. Owns no
