@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import clsx from 'clsx'
 import {
+  Aperture,
   ChevronLeft,
   ChevronRight,
   Hand,
@@ -21,10 +22,12 @@ import {
   VideoOff,
   WifiOff,
 } from 'lucide-react'
-import { Button } from '../../components/button'
 import { useLiveClassMutations } from '../../hooks/useLiveClasses'
 import { useLiveRoom, type LiveRoom, type RoomParticipant } from './useLiveRoom'
 import { PresentPanel, PresentationStage, StudentPollCard, TalaPanel } from './RoomPanels'
+import DeviceCheck from './DeviceCheck'
+import { RoundToggle } from './RoundToggle'
+import { routeToSpeaker } from '../../lib/liveClass/devices'
 
 const REACTIONS = ['👍', '👏', '😂', '❤️', '😮', '🎉']
 
@@ -42,7 +45,8 @@ const usePageSize = () => {
 /**
  * A live class.
  *
- * Pre-join (pick mic/camera, both off by default) → waiting room until the
+ * Device check (test mic, speaker and camera, pick devices and blur; mic and
+ * camera off by default) → waiting room until the
  * teacher admits → the room. The room is a paged grid, a stage for a shared
  * screen, chat and participants panels, and for the teacher the controls a
  * class needs: admit, mute, remove, lock, end.
@@ -51,7 +55,7 @@ const LiveClassRoom: React.FC = () => {
   const { id = '' } = useParams<{ id: string }>()
   const room = useLiveRoom(id)
 
-  if (room.phase === 'prejoin') return <PreJoin onJoin={room.join} />
+  if (room.phase === 'prejoin') return <DeviceCheck onJoin={room.join} />
   if (room.phase === 'connecting') return <Centered title="Joining class…" />
   if (room.phase === 'waiting')
     return (
@@ -69,70 +73,6 @@ const LiveClassRoom: React.FC = () => {
   if (room.phase === 'error') return <Centered title="Could not join" body={room.error ?? undefined} action={<BackLink />} />
 
   return <InRoom room={room} sessionId={id} />
-}
-
-// ─── Pre-join ────────────────────────────────────────────────────────────────
-
-const PreJoin: React.FC<{ onJoin: (prefs: { mic: boolean; cam: boolean }) => void }> = ({ onJoin }) => {
-  const [mic, setMic] = useState(false)
-  const [cam, setCam] = useState(false)
-  const [preview, setPreview] = useState<MediaStream | null>(null)
-  const videoRef = useRef<HTMLVideoElement>(null)
-
-  useEffect(() => {
-    let cancelled = false
-    let stream: MediaStream | null = null
-    if (cam) {
-      navigator.mediaDevices
-        .getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 360 } } })
-        .then(s => {
-          if (cancelled) return s.getTracks().forEach(t => t.stop())
-          stream = s
-          setPreview(s)
-        })
-        .catch(() => setCam(false))
-    } else {
-      setPreview(null)
-    }
-    return () => {
-      cancelled = true
-      stream?.getTracks().forEach(t => t.stop())
-    }
-  }, [cam])
-
-  useEffect(() => {
-    if (videoRef.current) videoRef.current.srcObject = preview
-  }, [preview])
-
-  return (
-    <div className="mx-auto max-w-lg space-y-4 p-6">
-      <h1 className="text-xl font-semibold text-gray-900 dark:text-white">Ready to join?</h1>
-      <div className="flex aspect-video items-center justify-center overflow-hidden rounded-xl bg-gray-900">
-        {preview ? (
-          <video ref={videoRef} autoPlay playsInline muted className="h-full w-full -scale-x-100 object-cover" />
-        ) : (
-          <span className="text-sm text-gray-400">Camera is off</span>
-        )}
-      </div>
-      <div className="flex justify-center gap-3">
-        <RoundToggle on={mic} onClick={() => setMic(!mic)} label={mic ? 'Mute' : 'Unmute'} iconOn={<Mic />} iconOff={<MicOff />} />
-        <RoundToggle on={cam} onClick={() => setCam(!cam)} label={cam ? 'Camera off' : 'Camera on'} iconOn={<Video />} iconOff={<VideoOff />} />
-      </div>
-      <p className="text-center text-xs text-gray-500">
-        Your microphone and camera start off. Turning the camera off saves mobile data.
-      </p>
-      <Button
-        type="button"
-        fullWidth
-        onClick={() => {
-          preview?.getTracks().forEach(t => t.stop())
-          onJoin({ mic, cam })
-        }}
-      >
-        Join class
-      </Button>
-    </div>
-  )
 }
 
 // ─── In the room ─────────────────────────────────────────────────────────────
@@ -278,11 +218,22 @@ const InRoom: React.FC<{ room: LiveRoom; sessionId: string }> = ({ room, session
       </div>
 
       {/* Everyone's audio plays, whichever tiles are on screen. */}
-      {Object.entries(room.remote).map(([pid, media]) => (media.audio ? <RemoteAudio key={pid} stream={media.audio} /> : null))}
+      {Object.entries(room.remote).map(([pid, media]) => (media.audio ? <RemoteAudio key={pid} stream={media.audio} speakerId={room.local.speakerId} /> : null))}
 
       <footer className="flex flex-wrap items-center justify-center gap-2 border-t border-gray-800 px-3 py-2">
         <RoundToggle on={room.local.micOn} onClick={room.toggleMic} label={room.local.micOn ? 'Mute' : 'Unmute'} iconOn={<Mic />} iconOff={<MicOff />} />
         <RoundToggle on={room.local.camOn} onClick={room.toggleCam} label={room.local.camOn ? 'Camera off' : 'Camera on'} iconOn={<Video />} iconOff={<VideoOff />} />
+        {room.local.camOn && (
+          <RoundToggle
+            on={room.local.blurOn}
+            onClick={room.toggleBlur}
+            label={room.local.blurLoading ? 'Loading background blur…' : room.local.blurOn ? 'Stop blurring background' : 'Blur background'}
+            iconOn={<Aperture />}
+            iconOff={<Aperture />}
+            highlightOn
+            disabled={room.local.blurLoading}
+          />
+        )}
         {room.isHost && 'getDisplayMedia' in (navigator.mediaDevices ?? {}) && (
           <RoundToggle on={room.local.screenOn} onClick={room.toggleScreen} label="Share screen" iconOn={<MonitorUp />} iconOff={<MonitorUp />} highlightOn />
         )}
@@ -585,51 +536,20 @@ const StageVideo: React.FC<{ stream?: MediaStream; label: string }> = ({ stream,
   )
 }
 
-const RemoteAudio: React.FC<{ stream: MediaStream }> = ({ stream }) => {
+const RemoteAudio: React.FC<{ stream: MediaStream; speakerId: string }> = ({ stream, speakerId }) => {
   const ref = useRef<HTMLAudioElement>(null)
   useEffect(() => {
     if (!ref.current) return
     ref.current.srcObject = stream
     void ref.current.play().catch(() => undefined)
   }, [stream])
+  useEffect(() => {
+    if (ref.current) void routeToSpeaker(ref.current, speakerId)
+  }, [speakerId])
   return <audio ref={ref} autoPlay />
 }
 
 // ─── Small pieces ────────────────────────────────────────────────────────────
-
-const RoundToggle: React.FC<{
-  on: boolean
-  onClick: () => void
-  label: string
-  iconOn: React.ReactNode
-  iconOff: React.ReactNode
-  /** For toggles where "on" is the notable state (hand, panels) rather than "off" (mic, camera). */
-  highlightOn?: boolean
-  badge?: number
-}> = ({ on, onClick, label, iconOn, iconOff, highlightOn, badge }) => (
-  <button
-    type="button"
-    title={label}
-    aria-label={label}
-    aria-pressed={on}
-    onClick={onClick}
-    className={clsx(
-      'relative flex h-11 w-11 items-center justify-center rounded-full [&_svg]:h-5 [&_svg]:w-5',
-      highlightOn
-        ? on
-          ? 'bg-primary-600 text-white'
-          : 'bg-gray-700 text-white hover:bg-gray-600'
-        : on
-          ? 'bg-gray-700 text-white hover:bg-gray-600'
-          : 'bg-red-600 text-white hover:bg-red-500',
-    )}
-  >
-    {on ? iconOn : iconOff}
-    {Boolean(badge) && (
-      <span className="absolute -right-1 -top-1 rounded-full bg-red-500 px-1.5 text-[10px] font-semibold">{badge}</span>
-    )}
-  </button>
-)
 
 const Centered: React.FC<{ title: string; body?: string; action?: React.ReactNode }> = ({ title, body, action }) => (
   <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3 p-6 text-center">

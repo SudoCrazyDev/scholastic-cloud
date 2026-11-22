@@ -150,7 +150,7 @@ the same response whether the id does not exist or belongs to someone else.
 
 | Choice | Setting / place |
 |---|---|
-| Mic and camera start off | Pre-join screen |
+| Mic and camera start off | Device check (`DeviceCheck.tsx`) |
 | Camera capped at 640×360, 15 fps, 450 kbps | `sfuClient.ts` `BITRATE` |
 | Screen share capped at 8 fps, 1.2 Mbps | `sfuClient.ts` `BITRATE` |
 | Cameras are pulled only for tiles on screen (9 per page, 4 on phones); all audio is pulled | `useLiveRoom.ts` `syncPulls()` |
@@ -167,7 +167,10 @@ a pilot before setting school prices.
 | Path | What |
 |---|---|
 | `app/src/pages/LiveClass/LiveClasses.tsx` | `/live-classes`: teacher's subjects with Start/Rejoin and recent classes; student's live classes (polls every 20 s). |
-| `app/src/pages/LiveClass/LiveClassRoom.tsx` | `/live-classes/:id`: pre-join, waiting, the room (grid, stage for screen/spotlight, chat, people, host controls). |
+| `app/src/pages/LiveClass/LiveClassRoom.tsx` | `/live-classes/:id`: device check, waiting, the room (grid, stage for screen/spotlight, chat, people, host controls). |
+| `app/src/pages/LiveClass/DeviceCheck.tsx` | The screen before joining: camera preview, mic level meter, speaker test chime, a picker per device, background blur. Choices are remembered per browser (`localStorage`). |
+| `app/src/lib/liveClass/devices.ts` | Remembered device choices; `openMic`/`openCamera` fall back to the default device if the chosen one is gone; `routeToSpeaker` (`setSinkId` — not in Safari, which hides the speaker picker). |
+| `app/src/lib/liveClass/backgroundBlur.ts` | `BlurredCamera`: MediaPipe selfie segmenter over the raw camera, person drawn sharp over a blurred frame, canvas captured as the published track. Blur is applied on the device, so every viewer sees it. |
 | `app/src/pages/LiveClass/LiveClassAttendance.tsx` | `/live-classes/:id/attendance`: who came, for how long, who never did. |
 | `app/src/pages/LiveClass/useLiveRoom.ts` | Room socket + SFU + what to publish/pull. |
 | `app/src/lib/liveClass/sfuClient.ts` | One `RTCPeerConnection` to the SFU, every negotiation serialized through one queue. |
@@ -175,6 +178,23 @@ a pilot before setting school prices.
 | `app/src/services/liveClassService.ts` | API calls + `LiveEdgeClient` for the Worker. |
 
 Sidebar item: **Live Classes**, gated on `feature: 'live-classroom'`.
+
+### Background blur
+
+- **Self-hosted, loaded on demand.** `@mediapipe/tasks-vision` (pinned) ships its Wasm runtime from the
+  npm package and the model (`selfie_segmenter.tflite`, 250 KB, from Google's `mediapipe-models`
+  bucket) sits beside `backgroundBlur.ts`. Both are Vite `?url` assets in a separate chunk, so the
+  ~4 MB (gzipped) runtime is fetched only when someone turns blur on. No CDN, because school networks
+  block them.
+- **GPU first, CPU fallback.** If neither loads, the person is told blur is unavailable and the plain
+  camera is used.
+- **Frame clock runs in a worker.** A hidden tab throttles timers to 1/s, which would freeze the
+  teacher's camera for the class whenever they switched tabs.
+- **No canvas `filter` (older Safari).** The background is blurred by shrinking and stretching it
+  instead. A runtime test decides which method is used, because Safari exposed the property before it
+  honoured it.
+- **Toggling mid-class** swaps the video sender's track (`replaceTrack`). The camera stays open and
+  nothing renegotiates.
 
 ## Configuration
 

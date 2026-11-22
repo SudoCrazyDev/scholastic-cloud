@@ -5,6 +5,9 @@ import { LiveEdgeClient, liveClassService, type LiveClassSession } from '../../s
 import { SfuClient, type PublishKind } from '../../lib/liveClass/sfuClient'
 import { RoomSocket } from '../../lib/liveClass/roomSocket'
 import { Transcriber } from '../../lib/liveClass/transcriber'
+import { loadBlur, openCamera, openMic, saveDevicePrefs, type DevicePrefs } from '../../lib/liveClass/devices'
+import type { BlurredCamera } from '../../lib/liveClass/backgroundBlur'
+import type { JoinPrefs } from './DeviceCheck'
 
 /** A person in the room, as the room describes them. */
 export interface RoomParticipant {
@@ -154,6 +157,14 @@ export function useLiveRoom(sessionId: string) {
   const [handRaised, setHandRaised] = useState(false)
   const [localVideo, setLocalVideo] = useState<MediaStream | null>(null)
   const [localScreen, setLocalScreen] = useState<MediaStream | null>(null)
+  const [blurOn, setBlurOn] = useState(false)
+  const [blurLoading, setBlurLoading] = useState(false)
+  const [speakerId, setSpeakerId] = useState('')
+  /** Chosen on the device check; the room keeps using them. */
+  const devicePrefs = useRef<DevicePrefs>({ micId: '', camId: '', speakerId: '', blur: false })
+  /** The camera as it comes off the device. localTracks.video is what is sent (blurred or not). */
+  const rawCamera = useRef<MediaStreamTrack | null>(null)
+  const blurRef = useRef<BlurredCamera | null>(null)
 
   const edgeRef = useRef<LiveEdgeClient | null>(null)
   const socketRef = useRef<RoomSocket | null>(null)
@@ -422,9 +433,7 @@ export function useLiveRoom(sessionId: string) {
     async (on: boolean) => {
       if (on) {
         try {
-          const stream = await navigator.mediaDevices.getUserMedia({
-            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-          })
+          const stream = await openMic(devicePrefs.current.micId)
           localTracks.current.audio = stream.getAudioTracks()[0]
         } catch {
           toast.error('Microphone is blocked. Allow it in your browser settings.')
@@ -442,21 +451,58 @@ export function useLiveRoom(sessionId: string) {
     [announce],
   )
 
+  /**
+   * Wrap the raw camera in a blur. Returns null (and says why) if this device
+   * cannot run it, or if the camera was turned off while the model loaded.
+   */
+  const startBlur = useCallback(async (raw: MediaStreamTrack): Promise<BlurredCamera | null> => {
+    setBlurLoading(true)
+    try {
+      const Blurred = await loadBlur()
+      const blurred = await Blurred.create(raw)
+      if (rawCamera.current !== raw) {
+        blurred.stop()
+        return null
+      }
+      blurRef.current = blurred
+      setBlurOn(true)
+      return blurred
+    } catch (e) {
+      console.error(e)
+      toast.error('Background blur is not available on this device.')
+      devicePrefs.current = { ...devicePrefs.current, blur: false }
+      setBlurOn(false)
+      return null
+    } finally {
+      setBlurLoading(false)
+    }
+  }, [])
+
+  const stopCameraTracks = useCallback(() => {
+    blurRef.current?.stop()
+    blurRef.current = null
+    rawCamera.current?.stop()
+    rawCamera.current = null
+  }, [])
+
   const setCamera = useCallback(
     async (on: boolean) => {
       if (on) {
+        let raw: MediaStreamTrack
         try {
-          const stream = await navigator.mediaDevices.getUserMedia({
-            video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 15, max: 24 } },
-          })
-          localTracks.current.video = stream.getVideoTracks()[0]
-          setLocalVideo(stream)
+          raw = (await openCamera(devicePrefs.current.camId)).getVideoTracks()[0]
         } catch {
           toast.error('Camera is blocked. Allow it in your browser settings.')
           return
         }
+        stopCameraTracks()
+        rawCamera.current = raw
+        let sent = raw
+        if (devicePrefs.current.blur) sent = (await startBlur(raw))?.track ?? raw
+        localTracks.current.video = sent
+        setLocalVideo(new MediaStream([sent]))
       } else {
-        localTracks.current.video?.stop()
+        stopCameraTracks()
         localTracks.current.video = undefined
         setLocalVideo(null)
       }
@@ -465,7 +511,37 @@ export function useLiveRoom(sessionId: string) {
       await sfuRef.current?.setTrack('video', localTracks.current.video ?? null)
       announce()
     },
-    [announce],
+    [announce, startBlur, stopCameraTracks],
+  )
+
+  /** Blur on or off mid-class: swaps what the video slot sends, camera stays open. */
+  const setBlur = useCallback(
+    async (on: boolean) => {
+      devicePrefs.current = { ...devicePrefs.current, blur: on }
+      saveDevicePrefs(devicePrefs.current)
+      const raw = rawCamera.current
+      if (!raw || on === Boolean(blurRef.current)) {
+        // Camera off: the choice applies the next time it turns on.
+        setBlurOn(on)
+        return
+      }
+
+      const previous = blurRef.current
+      let sent: MediaStreamTrack = raw
+      if (on) {
+        const blurred = await startBlur(raw)
+        if (!blurred) return
+        sent = blurred.track
+      } else {
+        blurRef.current = null
+        setBlurOn(false)
+      }
+      localTracks.current.video = sent
+      setLocalVideo(new MediaStream([sent]))
+      await sfuRef.current?.setTrack('video', sent)
+      previous?.stop()
+    },
+    [startBlur],
   )
 
   const setScreen = useCallback(
@@ -535,13 +611,17 @@ export function useLiveRoom(sessionId: string) {
     sfuRef.current = null
     for (const track of Object.values(localTracks.current)) track?.stop()
     localTracks.current = {}
+    stopCameraTracks()
     releaseAll()
-  }, [releaseAll])
+  }, [releaseAll, stopCameraTracks])
 
   const join = useCallback(
-    async (prefs: { mic: boolean; cam: boolean }) => {
+    async (prefs: JoinPrefs) => {
       setPhase('connecting')
       setError(null)
+      devicePrefs.current = { micId: prefs.micId, camId: prefs.camId, speakerId: prefs.speakerId, blur: prefs.blur }
+      setBlurOn(prefs.blur)
+      setSpeakerId(prefs.speakerId)
       try {
         const { session: s, ticket } = await liveClassService.join(sessionId)
         setSession(s)
@@ -611,7 +691,7 @@ export function useLiveRoom(sessionId: string) {
     reconnecting,
     videoAvailable,
     remote,
-    local: { micOn, camOn, screenOn, handRaised, video: localVideo, screen: localScreen },
+    local: { micOn, camOn, screenOn, handRaised, video: localVideo, screen: localScreen, blurOn, blurLoading, speakerId },
 
     join,
     leave: () => {
@@ -621,6 +701,7 @@ export function useLiveRoom(sessionId: string) {
     toggleMic: () => setMic(!micOn),
     toggleCam: () => setCamera(!camOn),
     toggleScreen: () => setScreen(!screenOn),
+    toggleBlur: () => setBlur(!blurOn),
     toggleHand: () => {
       const next = !handRaised
       setHandRaised(next)
