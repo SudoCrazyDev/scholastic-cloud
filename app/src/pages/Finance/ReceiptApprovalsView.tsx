@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'react-hot-toast'
+import { Link } from 'react-router-dom'
 import { ChevronRightIcon, ExclamationTriangleIcon } from '@heroicons/react/24/outline'
 import { Button } from '../../components/button'
 import { Input } from '../../components/input'
@@ -660,6 +661,26 @@ const ReceiptApprovalsView: React.FC<ReceiptApprovalsViewProps> = ({
       ? `${submission.student.first_name} ${submission.student.last_name}`
       : '—'
 
+  /**
+   * The student's name, linked to their ledger for the year the receipt was sent in for.
+   * Rows open their receipt on click, so the link stops the click there.
+   */
+  const studentLink = (submission: PaymentReceiptSubmission, className: string) => {
+    if (!submission.student_id || !submission.student) return studentName(submission)
+    const params = new URLSearchParams({ student: submission.student_id })
+    if (submission.academic_year) params.set('academic_year', submission.academic_year)
+    return (
+      <Link
+        to={`/finance/ledger?${params.toString()}`}
+        onClick={(event) => event.stopPropagation()}
+        title="Open this student's ledger"
+        className={`${className} hover:text-primary-700 hover:underline`}
+      >
+        {studentName(submission)}
+      </Link>
+    )
+  }
+
   const isImage = (submission: PaymentReceiptSubmission) => isImageMime(submission.mime_type)
 
   const fieldError = (field: string) => fieldErrors[field]?.[0]
@@ -814,7 +835,7 @@ const ReceiptApprovalsView: React.FC<ReceiptApprovalsViewProps> = ({
                       <td className="px-4 py-3 text-sm text-gray-700">
                         <div className="flex items-center gap-1.5">
                           {expandToggle(submission, isExpanded, Boolean(split))}
-                          {studentName(submission)}
+                          {studentLink(submission, '')}
                         </div>
                       </td>
                     )}
@@ -1535,9 +1556,7 @@ const ReceiptApprovalsView: React.FC<ReceiptApprovalsViewProps> = ({
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-medium text-gray-900">
-                          {studentName(submission)}
-                        </span>
+                        {studentLink(submission, 'text-sm font-medium text-gray-900')}
                         <span
                           className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
                             index === 0

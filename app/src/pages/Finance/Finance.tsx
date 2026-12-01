@@ -14,7 +14,7 @@ import {
   ReceiptRefundIcon,
   ArrowUturnLeftIcon,
 } from '@heroicons/react/24/outline'
-import { NavLink, useLocation } from 'react-router-dom'
+import { NavLink, useLocation, useSearchParams } from 'react-router-dom'
 import { toast } from 'react-hot-toast'
 import { Button } from '../../components/button'
 import { Input } from '../../components/input'
@@ -220,6 +220,7 @@ const VIEW_SUBTITLES: Record<FinanceView, string> = {
 const Finance: React.FC = () => {
   const queryClient = useQueryClient()
   const location = useLocation()
+  const [searchParams, setSearchParams] = useSearchParams()
   const view = useMemo<FinanceView>(() => {
     const pathname = location.pathname
     if (pathname.endsWith('/school-fees')) return 'school-fees'
@@ -1211,6 +1212,50 @@ const Finance: React.FC = () => {
 
   const getStudentFullName = (s: Student) =>
     [s.first_name, s.middle_name, s.last_name, s.ext_name].filter(Boolean).join(' ')
+
+  /**
+   * `/finance/ledger?student=<id>&academic_year=<year>` opens the ledger on that student —
+   * how Receipt Approvals sends a reviewer from a name to the account behind it. The
+   * parameters are consumed and stripped once the student is picked, so clearing the
+   * selection or searching for someone else is not undone by the address bar.
+   */
+  const linkedLedgerStudentId = view === 'ledger' ? searchParams.get('student') : null
+  const linkedLedgerYear = searchParams.get('academic_year')
+  useEffect(() => {
+    if (!linkedLedgerStudentId) return
+    let cancelled = false
+    const consumeParams = () =>
+      setSearchParams(
+        (params) => {
+          params.delete('student')
+          params.delete('academic_year')
+          return params
+        },
+        { replace: true }
+      )
+    studentService
+      .getStudent(linkedLedgerStudentId)
+      .then((response) => {
+        if (cancelled) return
+        const student = response.data
+        setSelectedLedgerStudent(student)
+        setLedgerSearchTerm(getStudentFullName(student))
+        setDebouncedLedgerSearch('')
+        if (linkedLedgerYear && academicYearOptions.some((o) => o.value === linkedLedgerYear)) {
+          setLedgerAcademicYear(linkedLedgerYear)
+        }
+        consumeParams()
+      })
+      .catch(() => {
+        if (cancelled) return
+        toast.error('Could not open that student\'s ledger.')
+        consumeParams()
+      })
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkedLedgerStudentId])
 
   const cashierFeeBreakdown = cashierLedgerQuery.data?.data?.fee_breakdown ?? []
   const cashierGradeLevel = cashierLedgerQuery.data?.data?.grade_level
