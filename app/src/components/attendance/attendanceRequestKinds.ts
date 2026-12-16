@@ -5,6 +5,7 @@ export const KIND_LABELS: Record<AttendanceRequestKind, string> = {
   early_out: 'Early out',
   official_business: 'Official business',
   forgot_punch: 'Missed punch',
+  half_day: 'Half day (half pay)',
 }
 
 /**
@@ -21,4 +22,6 @@ export const KIND_HELP: Record<AttendanceRequestKind, string> = {
     'Away on school business for all or part of the day, so the biometric may have no punch at all. Waives both penalties and pays the full day.',
   forgot_punch:
     'Present the whole day but the biometric punch is missing. Waives both penalties and pays the full day — add the actual times below.',
+  half_day:
+    'Worked only the morning or only the afternoon, with permission. Pays half the daily rate with no late or undertime deduction. The day still needs a time in and a time out — add them below if the biometric missed one.',
 }

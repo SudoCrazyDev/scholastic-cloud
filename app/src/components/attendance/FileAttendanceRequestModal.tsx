@@ -114,7 +114,7 @@ const FileAttendanceRequestModal: React.FC<FileAttendanceRequestModalProps> = ({
     })
   }
 
-  const showCreditedTimes = form.kind === 'forgot_punch' || form.kind === 'official_business'
+  const showCreditedTimes = ['forgot_punch', 'official_business', 'half_day'].includes(form.kind)
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
@@ -125,7 +125,7 @@ const FileAttendanceRequestModal: React.FC<FileAttendanceRequestModalProps> = ({
         <div className="border-b border-gray-200 px-6 py-4">
           <h3 className="text-lg font-semibold text-gray-900">File an attendance request</h3>
           <p className="text-sm text-gray-500">
-            Approved requests stop payroll from deducting for the day.
+            Approved requests change how payroll pays for the day.
           </p>
         </div>
         <form onSubmit={submitForm} className="space-y-4 p-6">

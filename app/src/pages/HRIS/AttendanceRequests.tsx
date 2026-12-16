@@ -36,9 +36,13 @@ const EffectChips: React.FC<{ request: StaffAttendanceRequest }> = ({ request })
   }
 
   const chips: string[] = []
-  if (request.waive_late) chips.push('Late waived')
-  if (request.waive_undertime) chips.push('Undertime waived')
-  if (request.pay_full_day) chips.push('Full-day pay')
+  if (request.kind === 'half_day') {
+    chips.push('Half-day pay')
+  } else {
+    if (request.waive_late) chips.push('Late waived')
+    if (request.waive_undertime) chips.push('Undertime waived')
+    if (request.pay_full_day) chips.push('Full-day pay')
+  }
 
   if (chips.length === 0) return <span className="text-xs text-gray-400">No pay effect</span>
 
@@ -160,7 +164,8 @@ const AttendanceRequests: React.FC = () => {
           <div>
             <h1 className="text-xl font-semibold text-gray-900">Attendance Requests</h1>
             <p className="text-sm text-gray-500">
-              Excuse a late arrival, early out, or missed punch so payroll does not deduct for it.
+              Excuse a late arrival, early out, or missed punch so payroll does not deduct for it, or
+              record a half day at half pay.
             </p>
           </div>
         </div>
@@ -345,27 +350,34 @@ const AttendanceRequests: React.FC = () => {
                 <p className="mb-2 text-xs font-medium uppercase tracking-wide text-gray-500">
                   Effect on pay
                 </p>
-                <div className="space-y-2">
-                  {(
-                    [
-                      ['waive_late', 'Do not deduct for arriving late'],
-                      ['waive_undertime', 'Do not deduct for leaving early'],
-                      ['pay_full_day', 'Pay the full day even with no punches'],
-                    ] as const
-                  ).map(([key, label]) => (
-                    <label key={key} className="flex items-center gap-2 text-sm text-gray-700">
-                      <input
-                        type="checkbox"
-                        checked={reviewFlags[key]}
-                        onChange={(e) =>
-                          setReviewFlags((prev) => ({ ...prev, [key]: e.target.checked }))
-                        }
-                        className="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-                      />
-                      {label}
-                    </label>
-                  ))}
-                </div>
+                {reviewing.kind === 'half_day' ? (
+                  <p className="text-sm text-gray-700">
+                    Pays half the daily rate, with no late or undertime deduction. A day with no time
+                    in and time out is still unpaid.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {(
+                      [
+                        ['waive_late', 'Do not deduct for arriving late'],
+                        ['waive_undertime', 'Do not deduct for leaving early'],
+                        ['pay_full_day', 'Pay the full day even with no punches'],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <label key={key} className="flex items-center gap-2 text-sm text-gray-700">
+                        <input
+                          type="checkbox"
+                          checked={reviewFlags[key]}
+                          onChange={(e) =>
+                            setReviewFlags((prev) => ({ ...prev, [key]: e.target.checked }))
+                          }
+                          className="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+                        />
+                        {label}
+                      </label>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div>

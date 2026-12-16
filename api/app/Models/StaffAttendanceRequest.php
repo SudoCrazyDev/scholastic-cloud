@@ -46,11 +46,15 @@ class StaffAttendanceRequest extends Model
     /** Present the whole day but the biometric punch is missing. */
     public const KIND_FORGOT_PUNCH = 'forgot_punch';
 
+    /** Worked half the day with permission — pays half the daily rate. */
+    public const KIND_HALF_DAY = 'half_day';
+
     public const KINDS = [
         self::KIND_LATE_ARRIVAL,
         self::KIND_EARLY_OUT,
         self::KIND_OFFICIAL_BUSINESS,
         self::KIND_FORGOT_PUNCH,
+        self::KIND_HALF_DAY,
     ];
 
     protected $fillable = [
@@ -116,12 +120,28 @@ class StaffAttendanceRequest extends Model
                 'waive_undertime' => true,
                 'pay_full_day' => true,
             ],
+            // Half the rate is already the price of the missing half, so the
+            // hours not worked must not be charged again as late or undertime.
+            self::KIND_HALF_DAY => [
+                'waive_late' => true,
+                'waive_undertime' => true,
+                'pay_full_day' => false,
+            ],
             default => [
                 'waive_late' => false,
                 'waive_undertime' => false,
                 'pay_full_day' => false,
             ],
         };
+    }
+
+    /**
+     * Whether an approver may adjust what this kind does to pay. A half day is
+     * a fixed price — half the daily rate — so there is nothing to adjust.
+     */
+    public static function flagsAreAdjustable(string $kind): bool
+    {
+        return $kind !== self::KIND_HALF_DAY;
     }
 
     public function isPending(): bool

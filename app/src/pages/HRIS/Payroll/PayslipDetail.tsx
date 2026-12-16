@@ -454,6 +454,14 @@ const PayslipDetail: React.FC<PayslipDetailProps> = ({ payslipId, periodFinalize
                             Full-day pay
                           </span>
                         )}
+                        {day.pay_policy === 'half_day' && (
+                          <span
+                            className="ml-2 rounded-full bg-sky-100 px-1.5 py-0.5 text-[10px] font-medium text-sky-700"
+                            title="Approved half day — paid half the daily rate"
+                          >
+                            Half-day pay
+                          </span>
+                        )}
                         {day.pay_policy === 'no_pay' && (
                           <span className="ml-2 rounded-full bg-gray-200 px-1.5 py-0.5 text-[10px] font-medium text-gray-600">
                             Unpaid

@@ -897,7 +897,8 @@ export type AttendanceRequestKind =
   | 'late_arrival'
   | 'early_out'
   | 'official_business'
-  | 'forgot_punch';
+  | 'forgot_punch'
+  | 'half_day';
 
 export type AttendanceRequestStatus =
   | 'pending'
@@ -978,7 +979,7 @@ export interface TimesheetDay {
   hours_worked: number;
   late_minutes: number;
   undertime_minutes: number;
-  pay_policy: 'normal' | 'full_day' | 'no_pay';
+  pay_policy: PayslipDayPayPolicy;
   exception_label: string | null;
   issue: TimesheetIssue | null;
   // A live request of the staff member's own already covering this date.
@@ -3174,8 +3175,9 @@ export interface PayrollPeriodReport {
 }
 
 // How a payslip day is priced once any exception is taken into account.
-// 'full_day' guarantees the daily rate regardless of hours worked.
-export type PayslipDayPayPolicy = 'normal' | 'full_day' | 'no_pay';
+// 'full_day' guarantees the daily rate regardless of hours worked; 'half_day'
+// pays half of it, provided the day was attended.
+export type PayslipDayPayPolicy = 'normal' | 'full_day' | 'half_day' | 'no_pay';
 
 export interface PayslipDay {
   id: string;

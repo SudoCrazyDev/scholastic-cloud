@@ -32,7 +32,7 @@ Every payslip day carries a snapshot of these:
 |---|---|---|
 | Waive late | `waive_late` | Late minutes forced to 0, so no late penalty |
 | Waive undertime | `waive_undertime` | Undertime minutes forced to 0 |
-| Pay policy | `pay_policy` | `normal` \| `full_day` (daily rate regardless of hours) \| `no_pay` |
+| Pay policy | `pay_policy` | `normal` \| `full_day` (daily rate regardless of hours) \| `half_day` (half the daily rate, if attended) \| `no_pay` |
 
 Plus one that needs no column of its own: a **shortened day** is written into the existing
 `payslip_days.schedule_end` snapshot, so undertime is measured against dismissal.
@@ -97,6 +97,21 @@ changes nothing.
 | `early_out` | — | ✓ | ✓ | Emergency departure; arriving late still counts |
 | `official_business` | ✓ | ✓ | ✓ | Away on school business, punches may be missing entirely |
 | `forgot_punch` | ✓ | ✓ | ✓ | Present all day, biometric missed it |
+| `half_day` | ✓ | ✓ | — | Worked only the morning or only the afternoon; pays half the daily rate |
+
+### Half day for one employee
+
+`half_day` is a fixed price, not a waiver. Payroll resolves the day to `pay_policy = half_day` and
+pays exactly half the daily rate, whatever the penalty rates are and whichever half was worked:
+
+- **It must be attended.** With no time in and time out (punched or credited) the day earns ₱0 and
+  is an absence, unlike `full_day`. Days payroll runs ahead of are assumed attended as usual.
+- **It is not adjustable.** An approver's waiver and full-day overrides are ignored for this kind
+  (`StaffAttendanceRequest::flagsAreAdjustable`).
+- **It counts as 0.5** in `payslips.days_worked`, so days × daily rate still equals the salary
+  printed on the slip. `basic_pay` still counts the whole day, as it does for an absence.
+
+This is not the LGU half-day above, which shortens everybody's day and still pays it in full.
 
 The flags are **derived server-side from `kind`, never taken from the requester's payload**, so a
 staff member cannot grant themselves a pay floor by hand-crafting a request. An approver may
@@ -119,6 +134,8 @@ covering the same dates is rejected.
 3. On a rest day, the calendar's pay effect is dropped (see the guard above).
 4. Multiple calendar entries on one date: earliest dismissal wins, `full_day_paid` outranks `no_pay`.
 5. Multiple approved requests on one date: waivers unioned, first non-null credited time wins.
+6. An approved `half_day` caps the day at half pay even next to another approval (a missed punch on
+   a half day is still a half day) and beats a blanket `no_pay`. A `full_day_paid` suspension beats it.
 
 ---
 
@@ -139,7 +156,8 @@ Note what is *not* excluded: an ordinary **absence** still counts toward `basic_
 whole point of "5% of the gross, no lates"). The exclusion is written against the **pay policy**,
 not against zero earnings, precisely to keep those two apart.
 
-Regression suite: `tests/Feature/UnpaidSuspensionWorkingDaysTest.php`.
+Regression suites: `tests/Feature/UnpaidSuspensionWorkingDaysTest.php` and, for half days,
+`tests/Feature/HalfDayAttendanceRequestTest.php`.
 
 ---
 

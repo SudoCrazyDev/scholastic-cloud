@@ -122,7 +122,7 @@ class StaffAttendanceRequestController extends Controller
         // Derived from the kind rather than taken from the payload, so a staff
         // member cannot grant themselves a pay floor. Approvers may override.
         $flags = StaffAttendanceRequest::defaultFlagsForKind($validated['kind']);
-        if ($isApprover) {
+        if ($isApprover && StaffAttendanceRequest::flagsAreAdjustable($validated['kind'])) {
             foreach (['waive_late', 'waive_undertime', 'pay_full_day'] as $flag) {
                 if (array_key_exists($flag, $validated)) {
                     $flags[$flag] = (bool) $validated[$flag];
@@ -198,9 +198,11 @@ class StaffAttendanceRequestController extends Controller
             'reviewed_at' => now(),
         ];
 
-        foreach (['waive_late', 'waive_undertime', 'pay_full_day'] as $flag) {
-            if (array_key_exists($flag, $validated)) {
-                $update[$flag] = (bool) $validated[$flag];
+        if (StaffAttendanceRequest::flagsAreAdjustable($attendanceRequest->kind)) {
+            foreach (['waive_late', 'waive_undertime', 'pay_full_day'] as $flag) {
+                if (array_key_exists($flag, $validated)) {
+                    $update[$flag] = (bool) $validated[$flag];
+                }
             }
         }
 

@@ -331,8 +331,9 @@ class PayrollService
         bool $exempt
     ): ?string {
         // A no-pay day was signed off as such, and a fully-paid one already
-        // pays without punches — neither is a problem to report.
-        if ($exempt || $payPolicy !== PayslipDay::PAY_NORMAL) {
+        // pays without punches — neither is a problem to report. A half day is
+        // still paid off its punches, so a missing one is.
+        if ($exempt || in_array($payPolicy, [PayslipDay::PAY_FULL_DAY, PayslipDay::PAY_NO_PAY], true)) {
             return null;
         }
 
@@ -485,7 +486,8 @@ class PayrollService
                 $overtimeRate,
                 $exception['waive_late'],
                 $exception['waive_undertime'],
-                $payPolicy
+                $payPolicy,
+                $assumed['assumed_time_in'] || $assumed['assumed_time_out']
             );
 
             $rows[] = new PayslipDay([
@@ -624,14 +626,17 @@ class PayrollService
 
         // No schedule to read times off — staff paid against hours_per_day
         // rather than a shift. The day is still owed, so it is paid the daily
-        // rate outright and the missing sides are flagged just the same.
+        // rate outright (or half of it, on an approved half day) and the
+        // missing sides are flagged just the same.
         if ($scheduleStart === null || $scheduleEnd === null) {
             return [
                 'time_in' => $timeIn,
                 'time_out' => $timeOut,
                 'assumed_time_in' => $timeIn === null,
                 'assumed_time_out' => $timeOut === null,
-                'pay_policy' => PayslipDay::PAY_FULL_DAY,
+                'pay_policy' => $payPolicy === PayslipDay::PAY_HALF_DAY
+                    ? PayslipDay::PAY_HALF_DAY
+                    : PayslipDay::PAY_FULL_DAY,
             ];
         }
 
@@ -1039,8 +1044,8 @@ class PayrollService
             // never counts, punches or not: a suspension the school declared
             // no-pay is not a working day, and a staff member who reported
             // anyway must not have it read back as a day the payslip paid for.
-            'days_worked' => $days->filter(fn (PayslipDay $day) => $day->pay_policy !== PayslipDay::PAY_NO_PAY
-                && ((float) $day->hours_worked > 0 || $day->pay_policy === PayslipDay::PAY_FULL_DAY))->count(),
+            // An approved half day counts as 0.5.
+            'days_worked' => $days->sum(fn (PayslipDay $day) => $day->workedDayShare()),
             // How much of this payslip rests on punches that had not been made
             // when it was generated.
             'assumed_days' => $days->filter(fn (PayslipDay $day) => $day->isAssumed())->count(),
@@ -1106,6 +1111,11 @@ class PayrollService
      *   penalty branch, which already starts from the full daily rate — the
      *   surviving penalty there is one no waiver covered, and an approved
      *   early-out must not silently forgive an unrelated late arrival.
+     * - $payPolicy `half_day` pays exactly half the daily rate on either
+     *   branch, with no late or undertime: the missing half is already priced
+     *   in. It still has to be attended — with no hours recorded the day is an
+     *   absence. $assumed marks a day payroll ran ahead of, which is taken as
+     *   attended like any other assumed day.
      * - $payPolicy `no_pay` zeroes the day outright, overtime included.
      *
      * @return array{late_minutes: int, undertime_minutes: int, penalty_amount: float, detected_overtime_minutes: int, overtime_amount: float, amount_earned: float}
@@ -1127,7 +1137,8 @@ class PayrollService
         float $overtimeRate,
         bool $waiveLate = false,
         bool $waiveUndertime = false,
-        string $payPolicy = PayslipDay::PAY_NORMAL
+        string $payPolicy = PayslipDay::PAY_NORMAL,
+        bool $assumed = false
     ): array {
         $detectedOvertime = 0;
         if (! $isHoliday && $scheduleEnd && $timeOut) {
@@ -1147,6 +1158,19 @@ class PayrollService
 
         $payFullDay = $payPolicy === PayslipDay::PAY_FULL_DAY;
         $overtimeAmount = round($overtimeMinutes * $overtimeRate, 2);
+
+        if ($payPolicy === PayslipDay::PAY_HALF_DAY) {
+            $base = $hours > 0 || $assumed ? round($dailyRate / 2, 2) : 0.0;
+
+            return [
+                'late_minutes' => 0,
+                'undertime_minutes' => 0,
+                'penalty_amount' => 0.0,
+                'detected_overtime_minutes' => $detectedOvertime,
+                'overtime_amount' => $overtimeAmount,
+                'amount_earned' => round($base + $overtimeAmount, 2),
+            ];
+        }
 
         $usePenalties = ! $isHoliday
             && $scheduleStart && $scheduleEnd
@@ -1211,7 +1235,8 @@ class PayrollService
             (float) $payslip->overtime_rate_per_minute,
             (bool) $day->waive_late,
             (bool) $day->waive_undertime,
-            (string) ($day->pay_policy ?: PayslipDay::PAY_NORMAL)
+            (string) ($day->pay_policy ?: PayslipDay::PAY_NORMAL),
+            $day->isAssumed()
         );
     }
 
@@ -1316,6 +1341,8 @@ class PayrollService
                     'waive_late' => ($existing['waive_late'] ?? false) || $requestRow->waive_late,
                     'waive_undertime' => ($existing['waive_undertime'] ?? false) || $requestRow->waive_undertime,
                     'pay_full_day' => ($existing['pay_full_day'] ?? false) || $requestRow->pay_full_day,
+                    'pay_half_day' => ($existing['pay_half_day'] ?? false)
+                        || $requestRow->kind === StaffAttendanceRequest::KIND_HALF_DAY,
                     'credited_time_in' => $existing['credited_time_in'] ?? $requestRow->credited_time_in,
                     'credited_time_out' => $existing['credited_time_out'] ?? $requestRow->credited_time_out,
                     'label' => $existing ? $existing['label'].' · '.$label : $label,
@@ -1331,7 +1358,10 @@ class PayrollService
      * approved request into the single set of knobs priceDay understands.
      *
      * Precedence: an individually approved `pay_full_day` beats a blanket
-     * `no_pay`, because it was granted for that specific person and date.
+     * `no_pay`, because it was granted for that specific person and date. An
+     * approved half day caps the day at half even next to another approval
+     * (a missed punch on a half day is still a half day), but not on a fully
+     * paid suspension, when nobody was expected to work either half.
      *
      * A rest day is never turned into a paid day by an institution-wide
      * policy — otherwise a paid holiday landing on a Sunday would hand every
@@ -1345,6 +1375,7 @@ class PayrollService
         $waiveLate = (bool) ($staffException['waive_late'] ?? false);
         $waiveUndertime = (bool) ($staffException['waive_undertime'] ?? false);
         $payFullDay = (bool) ($staffException['pay_full_day'] ?? false);
+        $payHalfDay = (bool) ($staffException['pay_half_day'] ?? false);
         $noPay = false;
         $labels = [];
 
@@ -1362,6 +1393,7 @@ class PayrollService
                     // Nobody is expected to report on a fully-paid suspension,
                     // so any punch that does land must not be penalised.
                     $payFullDay = true;
+                    $payHalfDay = false;
                     $waiveLate = true;
                     $waiveUndertime = true;
                 } elseif ($policy['pay_treatment'] === StaffCalendarEvent::PAY_NO_PAY) {
@@ -1375,7 +1407,9 @@ class PayrollService
         }
 
         $payPolicy = PayslipDay::PAY_NORMAL;
-        if ($payFullDay) {
+        if ($payHalfDay) {
+            $payPolicy = PayslipDay::PAY_HALF_DAY;
+        } elseif ($payFullDay) {
             $payPolicy = PayslipDay::PAY_FULL_DAY;
         } elseif ($noPay) {
             $payPolicy = PayslipDay::PAY_NO_PAY;
@@ -1422,6 +1456,7 @@ class PayrollService
             StaffAttendanceRequest::KIND_EARLY_OUT => 'Approved early out',
             StaffAttendanceRequest::KIND_OFFICIAL_BUSINESS => 'Official business',
             StaffAttendanceRequest::KIND_FORGOT_PUNCH => 'Missed punch',
+            StaffAttendanceRequest::KIND_HALF_DAY => 'Half day',
             default => 'Attendance exception',
         };
     }
